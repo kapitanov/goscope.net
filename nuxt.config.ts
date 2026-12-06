@@ -86,9 +86,11 @@ export default defineNuxtConfig({
   },
 
   pwa: {
-    strategies: 'injectManifest',
-    srcDir: 'service-worker',
-    filename: 'index.ts',
+    strategies: 'buildSW',
+    buildSW: {
+      swSrc: 'service-worker/index.ts',
+      globPatterns: ['**/*.{js,css,html,png,svg,ico}']
+    },
     registerType: 'autoUpdate',
     manifest: {
       name: APP_NAME,
@@ -114,12 +116,6 @@ export default defineNuxtConfig({
           purpose: 'any maskable'
         }
       ]
-    },
-    workbox: {
-      globPatterns: ['**/*.{js,css,html,png,svg,ico}']
-    },
-    injectManifest: {
-      globPatterns: ['**/*.{js,css,html,png,svg,ico}']
     },
     client: {
       installPrompt: true
