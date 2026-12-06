@@ -1,8 +1,8 @@
 /// <reference lib="WebWorker" />
 /// <reference types="vite/client" />
-import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching';
-import { clientsClaim } from 'workbox-core';
-import { NavigationRoute, registerRoute } from 'workbox-routing';
+import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from '@vite-pwa/workbox-swkit/precaching';
+import { clientsClaim } from '@vite-pwa/workbox-swkit/core';
+import { NavigationRoute, registerRoute } from '@vite-pwa/workbox-swkit/routing';
 
 declare let self: ServiceWorkerGlobalScope;
 
