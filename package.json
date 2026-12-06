@@ -33,6 +33,7 @@
     "@types/jest": "^30.0.0",
     "@types/moment": "^2.13.0",
     "@vite-pwa/nuxt": "^2.0.5",
+    "@vite-pwa/workbox-swkit": "^8.0.15",
     "eslint": "^9.39.2",
     "fuse.js": "^7.1.0",
     "globals": "^17.3.0",
