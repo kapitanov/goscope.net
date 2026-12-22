@@ -57,7 +57,8 @@ smoketest:
 	@[ -z "$(ROOT_URL)" ] && echo "ROOT_URL is not set" && exit 1 || true
 
 	@TEST_URL="$(ROOT_URL)" EXPECT_TEXT="Goroutines viewer" make _smoketest_url
-	@TEST_URL="$(ROOT_URL)/" EXPECT_TEXT="Goroutines viewer" make _smoketest_url
+	@TEST_URL="$(ROOT_URL)/" EXPECT_TEXT="Goroutines viewer" EXPECT_HTML='rel="manifest" href="/manifest.webmanifest"' make _smoketest_url
+	@TEST_URL="$(ROOT_URL)/manifest.webmanifest" EXPECT_HTML='"name":"goscope.net"' make _smoketest_url
 	@TEST_URL="$(ROOT_URL)/goroutines" EXPECT_TEXT="Goroutines viewer" make _smoketest_url
 	@TEST_URL="$(ROOT_URL)/goroutines/" EXPECT_TEXT="Goroutines viewer" make _smoketest_url
 	@TEST_URL="$(ROOT_URL)/goroutines/demo" EXPECT_TEXT="Displaying demo data" make _smoketest_url
@@ -88,6 +89,12 @@ _smoketest_url:
 	if [ -n "$(EXPECT_TEXT)" ]; then \
 		if ! curl -s "$$TEST_URL" | grep -qF -- "$(EXPECT_TEXT)"; then \
 			echo "GET $$TEST_URL: missing expected text: $(EXPECT_TEXT)"; \
+			exit 1; \
+		fi; \
+	fi; \
+	if [ -n "$(EXPECT_HTML)" ]; then \
+		if ! curl -s "$$TEST_URL" | grep -qF -- '$(EXPECT_HTML)'; then \
+			echo "GET $$TEST_URL: missing expected HTML: $(EXPECT_HTML)"; \
 			exit 1; \
 		fi; \
 	fi;
