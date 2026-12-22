@@ -1,8 +1,9 @@
 /// <reference lib="WebWorker" />
 /// <reference types="vite/client" />
-import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from '@vite-pwa/workbox-swkit/precaching';
+import { cleanupOutdatedCaches, precacheAndRoute } from '@vite-pwa/workbox-swkit/precaching';
 import { clientsClaim } from '@vite-pwa/workbox-swkit/core';
 import { NavigationRoute, registerRoute } from '@vite-pwa/workbox-swkit/routing';
+import { NetworkFirst } from '@vite-pwa/workbox-swkit/strategies';
 
 declare let self: ServiceWorkerGlobalScope;
 
@@ -17,8 +18,8 @@ if (import.meta.env.DEV) {
   allowlist = [/^\/$/];
 }
 
-// to allow work offline
-registerRoute(new NavigationRoute(createHandlerBoundToURL('/'), { allowlist }));
+// SSR pages are not precached, so cache navigation responses at runtime to allow work offline
+registerRoute(new NavigationRoute(new NetworkFirst({ cacheName: 'pages', networkTimeoutSeconds: 3 }), { allowlist }));
 
 self.skipWaiting();
 clientsClaim();
