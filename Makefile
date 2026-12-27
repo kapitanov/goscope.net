@@ -59,19 +59,19 @@ smoketest:
 	@TEST_URL="$(ROOT_URL)" EXPECT_TEXT="Goroutines viewer" make _smoketest_url
 	@TEST_URL="$(ROOT_URL)/" EXPECT_TEXT="Goroutines viewer" EXPECT_HTML='rel="manifest" href="/manifest.webmanifest"' make _smoketest_url
 	@TEST_URL="$(ROOT_URL)/manifest.webmanifest" EXPECT_HTML='"name":"goscope.net"' make _smoketest_url
-	@TEST_URL="$(ROOT_URL)/goroutines" EXPECT_TEXT="Goroutines viewer" make _smoketest_url
+	@TEST_URL="$(ROOT_URL)/goroutines" EXPECT_TEXT="Goroutines viewer" EXPECT_HTML='placeholder="Paste your stack trace here"' make _smoketest_url
 	@TEST_URL="$(ROOT_URL)/goroutines/" EXPECT_TEXT="Goroutines viewer" make _smoketest_url
 	@TEST_URL="$(ROOT_URL)/goroutines/demo" EXPECT_TEXT="Displaying demo data" make _smoketest_url
 	@TEST_URL="$(ROOT_URL)/goroutines/demo/" EXPECT_TEXT="Displaying demo data" make _smoketest_url
-	@TEST_URL="$(ROOT_URL)/benchmark" EXPECT_TEXT="Benchmark visualizer" make _smoketest_url
+	@TEST_URL="$(ROOT_URL)/benchmark" EXPECT_TEXT="Benchmark visualizer" EXPECT_HTML='placeholder="Paste your benchmark output here"' make _smoketest_url
 	@TEST_URL="$(ROOT_URL)/benchmark/" EXPECT_TEXT="Benchmark visualizer" make _smoketest_url
 	@TEST_URL="$(ROOT_URL)/benchmark/demo" EXPECT_TEXT="Displaying demo data" make _smoketest_url
 	@TEST_URL="$(ROOT_URL)/benchmark/demo/" EXPECT_TEXT="Displaying demo data" make _smoketest_url
-	@TEST_URL="$(ROOT_URL)/benchmark/compare" EXPECT_TEXT="Benchmark comparer" make _smoketest_url
+	@TEST_URL="$(ROOT_URL)/benchmark/compare" EXPECT_TEXT="Benchmark comparer" EXPECT_HTML='placeholder="Paste the old benchmark output here"' make _smoketest_url
 	@TEST_URL="$(ROOT_URL)/benchmark/compare/" EXPECT_TEXT="Benchmark comparer" make _smoketest_url
 	@TEST_URL="$(ROOT_URL)/benchmark/compare/demo" EXPECT_TEXT="Displaying demo data" make _smoketest_url
 	@TEST_URL="$(ROOT_URL)/benchmark/compare/demo/" EXPECT_TEXT="Displaying demo data" make _smoketest_url
-	@TEST_URL="$(ROOT_URL)/logviz" EXPECT_TEXT="Log visualizer" make _smoketest_url
+	@TEST_URL="$(ROOT_URL)/logviz" EXPECT_TEXT="Log visualizer" EXPECT_HTML='placeholder="Paste your log lines here"' make _smoketest_url
 	@TEST_URL="$(ROOT_URL)/logviz/" EXPECT_TEXT="Log visualizer" make _smoketest_url
 	@TEST_URL="$(ROOT_URL)/logviz/demo" EXPECT_TEXT="Displaying demo data" make _smoketest_url
 	@TEST_URL="$(ROOT_URL)/logviz/demo/" EXPECT_TEXT="Displaying demo data" make _smoketest_url

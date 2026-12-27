@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { combineClasses } from '~/utils/classes';
-import { ICONS } from '~/const';
 
 const model = defineModel<string>({
   default: ''
@@ -8,16 +7,20 @@ const model = defineModel<string>({
 
 const props = defineProps({
   class: { type: String, default: '' },
-  value: { type: String, default: '' },
   placeholder: { type: String, default: '' },
   disabled: { type: Boolean, default: false },
-  clearable: { type: Boolean, default: false },
-  hotkey: { type: String, default: '' },
-  altHotkey: { type: String, default: '' },
   autofocus: { type: Boolean, default: false }
 });
 
 const lineCount = computed(() => (model.value ?? '').split('\n').length);
+
+const textarea = ref<null | HTMLTextAreaElement>(null);
+
+onMounted(() => {
+  if (props.autofocus) {
+    textarea.value?.focus();
+  }
+});
 
 const borderClass = {
   flex: true,
@@ -88,7 +91,13 @@ const textareaClass = {
       <div :class="numbersClass">
         <div v-for="num in lineCount">{{ num }}</div>
       </div>
-      <textarea ref="textarea" v-model="model" :class="combineClasses(textareaClass, props.class)" :disabled="disabled"></textarea>
+      <textarea
+        ref="textarea"
+        v-model="model"
+        :class="combineClasses(textareaClass, props.class)"
+        :placeholder="props.placeholder"
+        :disabled="props.disabled"
+      ></textarea>
     </div>
   </div>
 </template>
