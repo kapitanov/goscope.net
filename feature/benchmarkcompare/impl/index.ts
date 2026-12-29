@@ -74,9 +74,12 @@ export interface ComparisonColumn {
   displayName: string; // e.g. "sec/op"
 }
 
+export type ComparisonRowStatus = 'compared' | 'added' | 'removed';
+
 export interface ComparisonRow {
   pkg: string;
   name: string;
+  status: ComparisonRowStatus;
   cells: (ComparisonCell | null)[]; // aligned with Comparison.columns
 }
 
@@ -100,29 +103,52 @@ export function compare(oldOutput: Output, newOutput: Output): Comparison {
     const oldLines = oldGroups.get(key) ?? [];
     const newLines = newGroups.get(key) ?? [];
 
+    const status: ComparisonRowStatus = oldLines.length === 0 ? 'added' : newLines.length === 0 ? 'removed' : 'compared';
+
     const cells = columnNames.map((columnName) => {
       const oldValues = valuesFor(oldLines, columnName);
       const newValues = valuesFor(newLines, columnName);
 
-      // Only ever show a genuine old-vs-new comparison - never a one-sided value.
-      if (oldValues.length === 0 || newValues.length === 0) {
+      // A metric missing on both sides has nothing to show; a one-sided metric still keeps its
+      // samples so added/removed benchmarks are not silently empty.
+      if (oldValues.length === 0 && newValues.length === 0) {
         return null;
       }
 
-      const oldSummary = summarize(oldValues);
-      const newSummary = summarize(newValues);
+      const cell: ComparisonCell = { significant: false };
+      if (oldValues.length > 0) {
+        cell.old = summarize(oldValues);
+      }
+      if (newValues.length > 0) {
+        cell.new = summarize(newValues);
+      }
 
-      const cell: ComparisonCell = { old: oldSummary, new: newSummary, significant: false };
-      if (oldSummary.center !== 0) {
-        cell.deltaPercent = ((newSummary.center - oldSummary.center) / Math.abs(oldSummary.center)) * 100;
-        cell.pValue = mannWhitneyPValue(oldValues, newValues);
+      // Only a metric present on both sides can have a delta and a p-value. A common benchmark
+      // with a one-sided metric keeps the old "nothing to compare" cell; an added/removed
+      // benchmark keeps the samples it does have.
+      if (!cell.old || !cell.new) {
+        return status === 'compared' ? null : cell;
+      }
+
+      cell.pValue = mannWhitneyPValue(oldValues, newValues);
+      if (cell.old.center === 0) {
+        // A zero baseline has no finite percent delta, but 0 -> non-zero is still a real change:
+        // report it as an unbounded regression/improvement instead of hiding it behind "n/a".
+        if (cell.new.center !== 0) {
+          cell.deltaPercent = cell.new.center > 0 ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY;
+          cell.significant = cell.pValue < SIGNIFICANCE_ALPHA;
+        } else {
+          cell.deltaPercent = 0;
+        }
+      } else {
+        cell.deltaPercent = ((cell.new.center - cell.old.center) / Math.abs(cell.old.center)) * 100;
         cell.significant = cell.pValue < SIGNIFICANCE_ALPHA;
       }
 
       return cell;
     });
 
-    return { pkg, name: displayBenchmarkName(pkg, name, multiplePackages), cells };
+    return { pkg, name: displayBenchmarkName(pkg, name, multiplePackages), status, cells };
   });
 
   const columns: ComparisonColumn[] = columnNames.map((name) => ({
@@ -152,20 +178,28 @@ interface RowKey {
   name: string;
 }
 
-// Only benchmarks present on both sides can be compared - a benchmark added or removed
-// between runs has nothing to show an old-vs-new delta for.
+// Keep every benchmark from both runs: common ones get a delta, added/removed ones get an
+// explicit status. Old-run order is preserved, and new-only benchmarks are appended.
 function collectRowKeys(oldLines: Line[], newLines: Line[]): RowKey[] {
-  const newKeys = new Set(newLines.map((line) => `${line.pkg}\u0000${line.name}`));
-
   const keys: RowKey[] = [];
   const seen = new Set<string>();
+
   for (const line of oldLines) {
     const key = `${line.pkg}\u0000${line.name}`;
-    if (newKeys.has(key) && !seen.has(key)) {
+    if (!seen.has(key)) {
       seen.add(key);
       keys.push({ pkg: line.pkg, name: line.name });
     }
   }
+
+  for (const line of newLines) {
+    const key = `${line.pkg}\u0000${line.name}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      keys.push({ pkg: line.pkg, name: line.name });
+    }
+  }
+
   return keys;
 }
 
@@ -271,12 +305,25 @@ export function mannWhitneyPValue(a: number[], b: number[]): number {
 }
 
 function formatSignedPercent(value: number): string {
+  if (value === Number.POSITIVE_INFINITY) {
+    return '+∞%';
+  }
+  if (value === Number.NEGATIVE_INFINITY) {
+    return '-∞%';
+  }
   const sign = value >= 0 ? '+' : '';
   return `${sign}${value.toFixed(2)}%`;
 }
 
 export function formatDelta(cell: ComparisonCell | null | undefined): string {
-  if (!cell || cell.deltaPercent === undefined || cell.pValue === undefined) {
+  if (!cell || cell.deltaPercent === undefined) {
+    return 'n/a';
+  }
+  // A zero-to-non-zero change has no finite percentage, but it is still a real change.
+  if (!Number.isFinite(cell.deltaPercent)) {
+    return formatSignedPercent(cell.deltaPercent);
+  }
+  if (cell.pValue === undefined) {
     return 'n/a';
   }
   if (!cell.significant) {
@@ -287,35 +334,45 @@ export function formatDelta(cell: ComparisonCell | null | undefined): string {
 
 export interface RenderedTableRow {
   name: string;
+  status: string; // 'added' or 'removed' for one-sided benchmarks, empty otherwise
   cells: string[]; // one formatted comparison result per column, aligned with Comparison.columns
 }
 
 export interface RenderedTable {
-  headers: string[]; // ['Benchmark', ...column display names]
+  headers: string[]; // ['Benchmark', 'Status' (only when needed), ...column display names]
   rows: RenderedTableRow[];
+  hasStatus: boolean;
 }
 
 // A single table holding only the old-vs-new comparison result for every metric - shared by the
 // Table view and by the text/markdown exporters, so they always agree on formatting.
 export function renderTable(comparison: Comparison): RenderedTable {
-  const headers = ['Benchmark', ...comparison.columns.map((c) => c.displayName)];
+  const hasStatus = comparison.rows.some((row) => row.status !== 'compared');
+  const headers = ['Benchmark', ...(hasStatus ? ['Status'] : []), ...comparison.columns.map((c) => c.displayName)];
 
   const rows: RenderedTableRow[] = comparison.rows.map((row) => ({
     name: row.name,
+    status: row.status === 'compared' ? '' : row.status,
     cells: row.cells.map((cell) => formatDelta(cell))
   }));
 
-  return { headers, rows };
+  return { headers, rows, hasStatus };
 }
 
 export function asText(comparison: Comparison): string {
-  const { headers, rows } = renderTable(comparison);
-  const [nameHeader, ...valueHeaders] = headers;
+  const { headers, rows, hasStatus } = renderTable(comparison);
+  const [nameHeader, ...restHeaders] = headers;
+  const statusHeader = hasStatus ? restHeaders[0]! : '';
+  const valueHeaders = hasStatus ? restHeaders.slice(1) : restHeaders;
 
   const nameWidth = Math.max(nameHeader!.length, ...rows.map((row) => row.name.length));
+  const statusWidth = hasStatus ? Math.max(statusHeader.length, ...rows.map((row) => row.status.length)) : 0;
   const valueWidths = valueHeaders.map((header, i) => Math.max(header.length, ...rows.map((row) => row.cells[i]!.length)));
 
   let str = padRight(nameHeader!, nameWidth);
+  if (hasStatus) {
+    str += `   ${padRight(statusHeader, statusWidth)}`;
+  }
   for (let i = 0; i < valueHeaders.length; i++) {
     str += `   ${padLeft(valueHeaders[i]!, valueWidths[i]!)}`;
   }
@@ -323,6 +380,9 @@ export function asText(comparison: Comparison): string {
 
   for (const row of rows) {
     str += padRight(row.name, nameWidth);
+    if (hasStatus) {
+      str += `   ${padRight(row.status, statusWidth)}`;
+    }
     for (let i = 0; i < row.cells.length; i++) {
       str += `   ${padLeft(row.cells[i]!, valueWidths[i]!)}`;
     }
@@ -333,24 +393,34 @@ export function asText(comparison: Comparison): string {
 }
 
 export function asMarkdown(comparison: Comparison): string {
-  const { headers, rows } = renderTable(comparison);
-  const [nameHeader, ...valueHeaders] = headers;
+  const { headers, rows, hasStatus } = renderTable(comparison);
+  const [nameHeader, ...restHeaders] = headers;
+  const statusHeader = hasStatus ? restHeaders[0]! : '';
+  const valueHeaders = hasStatus ? restHeaders.slice(1) : restHeaders;
 
   const wrapped = rows.map((row) => ({
     name: `\`${row.name}\``,
+    status: row.status,
     cells: row.cells.map((cell) => `\`${cell}\``)
   }));
 
   const nameWidth = Math.max(nameHeader!.length, ...wrapped.map((row) => row.name.length));
+  const statusWidth = hasStatus ? Math.max(statusHeader.length, ...wrapped.map((row) => row.status.length)) : 0;
   const valueWidths = valueHeaders.map((header, i) => Math.max(header.length, ...wrapped.map((row) => row.cells[i]!.length)));
 
   let str = `| ${padRight(nameHeader!, nameWidth)} |`;
+  if (hasStatus) {
+    str += ` ${padRight(statusHeader, statusWidth)} |`;
+  }
   for (let i = 0; i < valueHeaders.length; i++) {
     str += ` ${padLeft(valueHeaders[i]!, valueWidths[i]!)} |`;
   }
   str += '\n';
 
   str += `|:${'-'.repeat(nameWidth)}|`;
+  if (hasStatus) {
+    str += `:${'-'.repeat(statusWidth)}|`;
+  }
   for (const width of valueWidths) {
     str += `${'-'.repeat(width + 1)}:|`;
   }
@@ -358,6 +428,9 @@ export function asMarkdown(comparison: Comparison): string {
 
   for (const row of wrapped) {
     str += `| ${padRight(row.name, nameWidth)} |`;
+    if (hasStatus) {
+      str += ` ${padRight(row.status, statusWidth)} |`;
+    }
     for (let i = 0; i < row.cells.length; i++) {
       str += ` ${padLeft(row.cells[i]!, valueWidths[i]!)} |`;
     }

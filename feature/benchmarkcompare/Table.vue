@@ -15,10 +15,11 @@ const table = computed(() => (comparison.value ? renderTable(comparison.value) :
     <thead class="bg-cyan-700 text-white">
       <tr>
         <th class="text-start ps-2">{{ table.headers[0] }}</th>
+        <th v-if="table.hasStatus" class="text-start px-2">{{ table.headers[1] }}</th>
         <th
-          v-for="(header, headerIndex) in table.headers.slice(1)"
+          v-for="(header, headerIndex) in table.headers.slice(table.hasStatus ? 2 : 1)"
           :key="header"
-          :class="{ 'text-end': true, 'pe-2': headerIndex === table.headers.length - 2 }"
+          :class="{ 'text-end': true, 'pe-2': headerIndex === table.headers.length - (table.hasStatus ? 3 : 2) }"
         >
           {{ header }}
         </th>
@@ -27,6 +28,7 @@ const table = computed(() => (comparison.value ? renderTable(comparison.value) :
     <tbody class="font-mono text-sm">
       <tr v-for="(row, rowIndex) in table.rows" :key="row.name" :class="{ 'bg-gray-200 dark:bg-gray-800': rowIndex % 2 !== 0 }">
         <td class="text-start ps-2 py-2">{{ row.name }}</td>
+        <td v-if="table.hasStatus" class="text-start px-2 py-2">{{ row.status }}</td>
         <td
           v-for="(cell, cellIndex) in row.cells"
           :key="cellIndex"
