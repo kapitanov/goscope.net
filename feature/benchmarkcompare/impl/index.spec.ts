@@ -7,6 +7,7 @@ import {
   summarize,
   mannWhitneyPValue,
   formatDelta,
+  renderTable,
   asText,
   asMarkdown,
   Comparison,
@@ -121,14 +122,61 @@ describe('benchmarkcompare/compare', () => {
     expect(asymmetric.columns.map((c) => c.name)).not.toContain('only_new_metric');
   });
 
-  test('should drop a benchmark only present on one side', () => {
+  test('should keep one-sided benchmarks with an explicit status', () => {
     const oldOutput = parse(`${exampleOld}\nBenchmarkOnlyOld-8   1000   1 ns/op`);
     const newOutput = parse(`${exampleNew}\nBenchmarkOnlyNew-8   1000   1 ns/op`);
 
     const asymmetric = compare(oldOutput, newOutput);
 
-    expect(asymmetric.rows.map((r) => r.name)).not.toContain('BenchmarkOnlyOld-8');
-    expect(asymmetric.rows.map((r) => r.name)).not.toContain('BenchmarkOnlyNew-8');
+    expect(asymmetric.rows.find((r) => r.name === 'BenchmarkOnlyOld-8')?.status).toStrictEqual('removed');
+    expect(asymmetric.rows.find((r) => r.name === 'BenchmarkOnlyNew-8')?.status).toStrictEqual('added');
+    expect(asymmetric.rows.filter((r) => r.status === 'compared')).toHaveLength(2);
+  });
+});
+
+describe('benchmarkcompare/zero baseline', () => {
+  function samples(name: string, metrics: string, count = 5): string {
+    return Array.from({ length: count }, (_, i) => `${name}  ${100 * (i + 1)}  ${metrics}`).join('\n');
+  }
+
+  test('should report 0 -> 8 B/op as an unbounded regression instead of n/a', () => {
+    const comparison = compare(
+      parse(samples('BenchmarkAlloc-8', '10 ns/op   0 B/op   0 allocs/op')),
+      parse(samples('BenchmarkAlloc-8', '10 ns/op   8 B/op   1 allocs/op'))
+    );
+
+    const bytesCell = cell(comparison, 'BenchmarkAlloc-8', 'B/op');
+    expect(bytesCell.old?.center).toStrictEqual(0);
+    expect(bytesCell.new?.center).toStrictEqual(8);
+    expect(bytesCell.deltaPercent).toStrictEqual(Number.POSITIVE_INFINITY);
+    expect(bytesCell.pValue).toBeLessThan(0.05);
+    expect(bytesCell.significant).toBe(true);
+    expect(formatDelta(bytesCell)).toStrictEqual('+∞%');
+
+    const allocsCell = cell(comparison, 'BenchmarkAlloc-8', 'allocs/op');
+    expect(allocsCell.deltaPercent).toStrictEqual(Number.POSITIVE_INFINITY);
+    expect(allocsCell.significant).toBe(true);
+    expect(formatDelta(allocsCell)).toStrictEqual('+∞%');
+  });
+
+  test('should report 8 -> 0 B/op as a full improvement instead of n/a', () => {
+    const comparison = compare(parse(samples('BenchmarkFree-8', '10 ns/op   8 B/op')), parse(samples('BenchmarkFree-8', '10 ns/op   0 B/op')));
+
+    const cellValue = cell(comparison, 'BenchmarkFree-8', 'B/op');
+    expect(cellValue.old?.center).toStrictEqual(8);
+    expect(cellValue.new?.center).toStrictEqual(0);
+    expect(cellValue.deltaPercent).toStrictEqual(-100);
+    expect(cellValue.significant).toBe(true);
+    expect(formatDelta(cellValue)).toStrictEqual('-100.00%');
+  });
+
+  test('should keep 0 -> 0 as an unchanged metric', () => {
+    const comparison = compare(parse(samples('BenchmarkZero-8', '10 ns/op   0 B/op')), parse(samples('BenchmarkZero-8', '10 ns/op   0 B/op')));
+
+    const cellValue = cell(comparison, 'BenchmarkZero-8', 'B/op');
+    expect(cellValue.deltaPercent).toStrictEqual(0);
+    expect(cellValue.significant).toBe(false);
+    expect(formatDelta(cellValue)).toStrictEqual('~');
   });
 });
 
@@ -171,6 +219,52 @@ BenchmarkB  1000  200 ns/op  40 items/op`);
     expect(aRow.cells[itemsPerOp]).toStrictEqual(null);
 
     expect(cell(comparison, 'BenchmarkB', 'items/op').deltaPercent).toBeCloseTo(100, 10);
+  });
+});
+
+describe('benchmarkcompare/changed benchmark set', () => {
+  const oldOutput = parse(`pkg: example.com/x
+BenchmarkGone-8  1000  1 ns/op
+BenchmarkSame-8  1000  10 ns/op`);
+  const newOutput = parse(`pkg: example.com/x
+BenchmarkNew-8  1000  2 ns/op
+BenchmarkSame-8  1000  12 ns/op`);
+  const comparison = compare(oldOutput, newOutput);
+
+  test('should keep removed, common, and added benchmarks with statuses', () => {
+    expect(comparison.rows.map((row) => [row.name, row.status])).toStrictEqual([
+      ['BenchmarkGone-8', 'removed'],
+      ['BenchmarkSame-8', 'compared'],
+      ['BenchmarkNew-8', 'added']
+    ]);
+  });
+
+  test('should show the status column only when the benchmark set changed', () => {
+    const table = renderTable(comparison);
+
+    expect(table.hasStatus).toBe(true);
+    expect(table.headers).toStrictEqual(['Benchmark', 'Status', 'sec/op']);
+    expect(table.rows.map((row) => [row.name, row.status])).toStrictEqual([
+      ['BenchmarkGone-8', 'removed'],
+      ['BenchmarkSame-8', ''],
+      ['BenchmarkNew-8', 'added']
+    ]);
+
+    const unchanged = compare(parse(exampleOld), parse(exampleNew));
+    expect(renderTable(unchanged).hasStatus).toBe(false);
+  });
+
+  test('should include added and removed benchmarks in text and markdown exports', () => {
+    const text = asText(comparison);
+    const markdown = asMarkdown(comparison);
+
+    for (const output of [text, markdown]) {
+      expect(output).toContain('BenchmarkGone-8');
+      expect(output).toContain('BenchmarkNew-8');
+      expect(output).toContain('removed');
+      expect(output).toContain('added');
+    }
+    expect(markdown).toMatch(/\|\s*Benchmark\s*\|\s*Status\s*\|\s*sec\/op\s*\|/);
   });
 });
 
