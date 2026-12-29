@@ -1,4 +1,4 @@
-import { Output, Line, Property, parse, padLeft, padRight } from '../../benchmarkviz/impl';
+import { Output, Line, Property, parse, padLeft, padRight, median, hasMultiplePackages, displayBenchmarkName } from '../../benchmarkviz/impl';
 
 export { parse };
 export type { Output, Line, Property };
@@ -75,6 +75,7 @@ export interface ComparisonColumn {
 }
 
 export interface ComparisonRow {
+  pkg: string;
   name: string;
   cells: (ComparisonCell | null)[]; // aligned with Comparison.columns
 }
@@ -87,19 +88,21 @@ export interface Comparison {
 }
 
 export function compare(oldOutput: Output, newOutput: Output): Comparison {
-  const oldGroups = groupLinesByName(oldOutput.lines);
-  const newGroups = groupLinesByName(newOutput.lines);
+  const oldGroups = groupLinesByKey(oldOutput.lines);
+  const newGroups = groupLinesByKey(newOutput.lines);
 
-  const rowNames = collectNames(oldOutput.lines, newOutput.lines);
+  const rowKeys = collectRowKeys(oldOutput.lines, newOutput.lines);
   const columnNames = collectColumnNames(oldOutput.properties, newOutput.properties);
+  const multiplePackages = hasMultiplePackages([...oldOutput.lines, ...newOutput.lines]);
 
-  const rows: ComparisonRow[] = rowNames.map((name) => {
-    const oldLines = oldGroups.get(name) ?? [];
-    const newLines = newGroups.get(name) ?? [];
+  const rows: ComparisonRow[] = rowKeys.map(({ pkg, name }) => {
+    const key = `${pkg}\u0000${name}`;
+    const oldLines = oldGroups.get(key) ?? [];
+    const newLines = newGroups.get(key) ?? [];
 
     const cells = columnNames.map((columnName) => {
-      const oldValues = valuesFor(oldOutput, oldLines, columnName);
-      const newValues = valuesFor(newOutput, newLines, columnName);
+      const oldValues = valuesFor(oldLines, columnName);
+      const newValues = valuesFor(newLines, columnName);
 
       // Only ever show a genuine old-vs-new comparison - never a one-sided value.
       if (oldValues.length === 0 || newValues.length === 0) {
@@ -119,7 +122,7 @@ export function compare(oldOutput: Output, newOutput: Output): Comparison {
       return cell;
     });
 
-    return { name, cells };
+    return { pkg, name: displayBenchmarkName(pkg, name, multiplePackages), cells };
   });
 
   const columns: ComparisonColumn[] = columnNames.map((name) => ({
@@ -130,33 +133,40 @@ export function compare(oldOutput: Output, newOutput: Output): Comparison {
   return { old: oldOutput, new: newOutput, columns, rows };
 }
 
-function groupLinesByName(lines: Line[]): Map<string, Line[]> {
+function groupLinesByKey(lines: Line[]): Map<string, Line[]> {
   const map = new Map<string, Line[]>();
   for (const line of lines) {
-    const group = map.get(line.name);
+    const key = `${line.pkg}\u0000${line.name}`;
+    const group = map.get(key);
     if (group) {
       group.push(line);
     } else {
-      map.set(line.name, [line]);
+      map.set(key, [line]);
     }
   }
   return map;
 }
 
+interface RowKey {
+  pkg: string;
+  name: string;
+}
+
 // Only benchmarks present on both sides can be compared - a benchmark added or removed
 // between runs has nothing to show an old-vs-new delta for.
-function collectNames(oldLines: Line[], newLines: Line[]): string[] {
-  const newNames = new Set(newLines.map((line) => line.name));
+function collectRowKeys(oldLines: Line[], newLines: Line[]): RowKey[] {
+  const newKeys = new Set(newLines.map((line) => `${line.pkg}\u0000${line.name}`));
 
-  const names: string[] = [];
+  const keys: RowKey[] = [];
   const seen = new Set<string>();
   for (const line of oldLines) {
-    if (newNames.has(line.name) && !seen.has(line.name)) {
-      seen.add(line.name);
-      names.push(line.name);
+    const key = `${line.pkg}\u0000${line.name}`;
+    if (newKeys.has(key) && !seen.has(key)) {
+      seen.add(key);
+      keys.push({ pkg: line.pkg, name: line.name });
     }
   }
-  return names;
+  return keys;
 }
 
 // Only metrics reported on both sides can be compared - e.g. a custom metric only the new
@@ -174,26 +184,13 @@ function collectColumnNames(oldProperties: Property[], newProperties: Property[]
   return names;
 }
 
-function valuesFor(output: Output, lines: Line[], propertyName: string): number[] {
-  const index = output.properties.findIndex((p) => p.name === propertyName);
-  if (index < 0) {
-    return [];
-  }
-  return lines.map((line) => line.values[index]).filter((value): value is number => value !== undefined);
-}
-
-export function median(sortedValues: number[]): number {
-  const n = sortedValues.length;
-  if (n === 0) {
-    return NaN;
-  }
-  const mid = Math.floor(n / 2);
-  return n % 2 === 0 ? (sortedValues[mid - 1]! + sortedValues[mid]!) / 2 : sortedValues[mid]!;
+function valuesFor(lines: Line[], propertyName: string): number[] {
+  return lines.map((line) => line.metrics[propertyName]).filter((value): value is number => value !== undefined);
 }
 
 // The median is a robust center: unlike the mean, a single wild sample can't drag it around.
 export function summarize(values: number[]): SampleSummary {
-  return { center: median([...values].sort((a, b) => a - b)) };
+  return { center: median(values) };
 }
 
 // Standard normal CDF, via the Abramowitz & Stegun erf approximation (accurate to ~1e-7).

@@ -1,10 +1,11 @@
 <!-- eslint-disable vue/multi-word-component-names -->
 
 <script setup lang="ts">
+import AggregatedTable from './AggregatedTable.vue';
 import Summary from './Summary.vue';
 import Table from './Table.vue';
 import TimeFormatSelector from './TimeFormatSelector.vue';
-import { Output, asMarkdown, asText, wrapIntoComments, TimeFormat } from './impl';
+import { Output, SortDirection, TimeFormat, asAggregatedMarkdown, asAggregatedText, asMarkdown, asText, wrapIntoComments } from './impl';
 import { ICONS } from '~/const';
 
 const props = defineProps({
@@ -15,17 +16,36 @@ const emit = defineEmits(['reset']);
 const snackbar = useSnackbar();
 
 const timeFormat = ref('ns' as TimeFormat);
-const markdownTextRepresentation = computed(() => asMarkdown(props?.data as Output, { timeFormat: timeFormat.value }));
-const plainTextRepresentation = computed(() => asText(props?.data as Output, { timeFormat: timeFormat.value }));
+const view = ref<'raw' | 'aggregated'>('raw');
+const sortBy = ref('name');
+const sortDirection = ref<SortDirection>('asc');
+const cvThreshold = ref(10);
 
-async function copyHandler(print: (output: Output) => string) {
-  const data = props.data as Output;
-  if (!data) {
-    return;
+const data = computed(() => props.data as Output | null);
+const warnings = computed(() => data.value?.warnings ?? []);
+const threshold = computed(() => (Number.isFinite(cvThreshold.value) ? cvThreshold.value : 10));
+const exportOptions = computed(() => ({
+  timeFormat: timeFormat.value,
+  cvThreshold: threshold.value,
+  sortBy: sortBy.value,
+  sortDirection: sortDirection.value
+}));
+
+const markdownTextRepresentation = computed(() => {
+  if (!data.value) {
+    return '';
   }
+  return view.value === 'aggregated' ? asAggregatedMarkdown(data.value, exportOptions.value) : asMarkdown(data.value, exportOptions.value);
+});
+const plainTextRepresentation = computed(() => {
+  if (!data.value) {
+    return '';
+  }
+  return view.value === 'aggregated' ? asAggregatedText(data.value, exportOptions.value) : asText(data.value, exportOptions.value);
+});
 
+async function copyText(text: string) {
   try {
-    const text = print(data);
     await navigator.clipboard.writeText(text);
     snackbar.add({
       text: 'Copied to clipboard',
@@ -40,19 +60,29 @@ async function copyHandler(print: (output: Output) => string) {
 }
 
 function copyMarkdownHandler() {
-  copyHandler((data) => asMarkdown(data, { timeFormat: timeFormat.value }));
+  copyText(markdownTextRepresentation.value);
 }
 function copyPlainTextHandler() {
-  copyHandler((data) => asText(data, { timeFormat: timeFormat.value }));
+  copyText(plainTextRepresentation.value);
 }
 function copyCommentTextHandler() {
-  copyHandler((data) => wrapIntoComments(asText(data, { timeFormat: timeFormat.value })));
+  copyText(wrapIntoComments(plainTextRepresentation.value));
 }
 
 const activeTab = ref('table');
 const selectActiveTab = (tab: string) => {
   activeTab.value = tab;
 };
+
+const selectView = (value: string) => {
+  view.value = value === 'aggregated' ? 'aggregated' : 'raw';
+  useTrackEvent('select_item', { screen_name: 'benchmark', content_type: 'benchmark_view', content_id: view.value });
+};
+
+function onSort(value: { sortBy: string; sortDirection: SortDirection }) {
+  sortBy.value = value.sortBy;
+  sortDirection.value = value.sortDirection;
+}
 </script>
 
 <template>
@@ -94,17 +124,48 @@ const selectActiveTab = (tab: string) => {
     </TabBar>
   </div>
 
-  <div class="mt-2">
-    <div class="flex flex-row gap-1">
-      <Summary :data="data" />
-      <div class="grow"></div>
-      <TimeFormatSelector v-model="timeFormat" />
-    </div>
+  <div class="mt-2 flex flex-wrap items-center gap-2">
+    <Summary :data="props.data" />
+    <div class="grow"></div>
+    <TabBar :active="view" @select="selectView">
+      <TabItem name="raw"> Raw </TabItem>
+      <TabItem name="aggregated"> Aggregated </TabItem>
+    </TabBar>
+    <label v-if="view === 'aggregated'" class="flex items-center gap-1 text-sm whitespace-nowrap">
+      <span>CV threshold</span>
+      <input
+        v-model.number="cvThreshold"
+        type="number"
+        min="0"
+        step="1"
+        class="w-16 px-1 py-0.5 border rounded border-gray-500 dark:border-gray-600 bg-white dark:bg-surface text-foreground"
+      />
+      <span>%</span>
+    </label>
+    <TimeFormatSelector v-model="timeFormat" />
+  </div>
+
+  <div v-if="warnings.length" class="mt-2 border border-amber-300 dark:border-amber-800 rounded bg-amber-50 dark:bg-amber-950">
+    <details class="p-2">
+      <summary class="cursor-pointer font-semibold text-amber-800 dark:text-amber-400">Warnings ({{ warnings.length }})</summary>
+      <ul class="mt-1 font-mono text-xs overflow-x-auto">
+        <li v-for="(warning, warningIndex) in warnings" :key="warningIndex" class="whitespace-pre">{{ warning }}</li>
+      </ul>
+    </details>
   </div>
 
   <div class="mt-2">
     <div v-if="activeTab === 'table'">
-      <Table :data="data" :timeFormat="timeFormat" />
+      <Table v-if="view === 'raw'" :data="props.data" :timeFormat="timeFormat" />
+      <AggregatedTable
+        v-else
+        :data="props.data"
+        :timeFormat="timeFormat"
+        :cvThreshold="threshold"
+        :sortBy="sortBy"
+        :sortDirection="sortDirection"
+        @sort="onSort"
+      />
     </div>
     <div v-if="activeTab === 'markdown'">
       <CodeBlock :code="markdownTextRepresentation" :copyable="false" />

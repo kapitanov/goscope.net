@@ -132,6 +132,48 @@ describe('benchmarkcompare/compare', () => {
   });
 });
 
+describe('benchmarkcompare/multi-package', () => {
+  test('should not mix same-named benchmarks from different packages', () => {
+    const oldOutput = parse(`pkg: example.com/a
+BenchmarkFoo-8  1000  100 ns/op
+ok  example.com/a  0.1s
+pkg: example.com/b
+BenchmarkFoo-8  1000  200 ns/op
+ok  example.com/b  0.1s`);
+    const newOutput = parse(`pkg: example.com/a
+BenchmarkFoo-8  1000  110 ns/op
+ok  example.com/a  0.1s
+pkg: example.com/b
+BenchmarkFoo-8  1000  400 ns/op
+ok  example.com/b  0.1s`);
+
+    const comparison = compare(oldOutput, newOutput);
+
+    expect(comparison.rows.map((row) => row.name)).toStrictEqual(['example.com/a/BenchmarkFoo-8', 'example.com/b/BenchmarkFoo-8']);
+    expect(cell(comparison, 'example.com/a/BenchmarkFoo-8', 'ns/op').deltaPercent).toBeCloseTo(10, 10);
+    expect(cell(comparison, 'example.com/b/BenchmarkFoo-8', 'ns/op').deltaPercent).toBeCloseTo(100, 10);
+  });
+
+  test('should align heterogeneous metrics by name', () => {
+    const oldOutput = parse(`pkg: example.com/x
+BenchmarkA  1000  100 ns/op  10 B/op
+BenchmarkB  1000  200 ns/op  20 items/op`);
+    const newOutput = parse(`pkg: example.com/x
+BenchmarkA  1000  100 ns/op  20 items/op
+BenchmarkB  1000  200 ns/op  40 items/op`);
+
+    const comparison = compare(oldOutput, newOutput);
+
+    expect(comparison.columns.map((column) => column.name)).toStrictEqual(['ns/op', 'items/op']);
+
+    const aRow = comparison.rows.find((row) => row.name === 'BenchmarkA')!;
+    const itemsPerOp = comparison.columns.findIndex((column) => column.name === 'items/op');
+    expect(aRow.cells[itemsPerOp]).toStrictEqual(null);
+
+    expect(cell(comparison, 'BenchmarkB', 'items/op').deltaPercent).toBeCloseTo(100, 10);
+  });
+});
+
 describe('benchmarkcompare/formatting', () => {
   const comparison = compare(parse(exampleOld), parse(exampleNew));
 
