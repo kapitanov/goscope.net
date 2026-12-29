@@ -28,4 +28,9 @@ created by main.main in goroutine 1
     expect(result.items).toHaveLength(1);
     expect(result.items[0]!.stack).toStrictEqual([]);
   });
+
+  test('should parse CRLF and CR input', () => {
+    expect(parse(example.replace(/\n/g, '\r\n')).items).toHaveLength(10);
+    expect(parse(example.replace(/\n/g, '\r')).items).toHaveLength(10);
+  });
 });

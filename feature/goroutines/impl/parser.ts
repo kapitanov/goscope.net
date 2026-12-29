@@ -5,7 +5,7 @@ export const parse = (input: string): GoroutineProfile => {
     throw new Error('Input is empty!');
   }
 
-  return parseGoroutineProfile(input);
+  return parseGoroutineProfile(input.replace(/\r\n?/g, '\n'));
 };
 
 function parseGoroutineProfile(input: string): GoroutineProfile {
